@@ -2,7 +2,7 @@
 
 Produces the report-style layout: a header + status legend + DNS/email posture
 badges, then one card per shared hosting IP. Each card shows the IP, an owner
-line, a role tag, the subdomains that resolve there (with a status dot + a
+line, a role tag, the subdomains that resolve there (with a status symbol + a
 record/HTTP annotation), and an analyst footnote. Renders to a self-contained
 HTML file and rasterizes to PNG via headless Chromium.
 """
@@ -29,6 +29,13 @@ CAT_LABEL = {
     "error": "error / unreachable",
     "third-party": "third-party",
     "misconfig": "misconfig / leak",
+}
+CAT_SYMBOL = {
+    "active": "●",
+    "insecure": "▲",
+    "error": "×",
+    "third-party": "◆",
+    "misconfig": "■",
 }
 
 
@@ -235,11 +242,19 @@ def _badges(scan: ScanResult) -> list[dict]:
 # --------------------------------------------------------------------------- #
 #  HTML rendering
 # --------------------------------------------------------------------------- #
+def _status_mark(category: str, *, decorative: bool = False) -> str:
+    """Pair colour with a distinct shape and an accessible name."""
+    color = CAT_COLOR.get(category, style.MUTED)
+    label = CAT_LABEL.get(category, "unknown status")
+    symbol = CAT_SYMBOL.get(category, "?")
+    attrs = 'aria-hidden="true"' if decorative else f'role="img" aria-label="{label}"'
+    return f'<span class="mark" {attrs} title="{label}" style="color:{color}">{symbol}</span>'
+
+
 def _row_html(r: dict) -> str:
-    color = CAT_COLOR.get(r["category"], style.MUTED)
     ann = f'<span class="ann">{_esc(r["annotation"])}</span>' if r["annotation"] else ""
     return (f'<div class="row"><span class="nm">'
-            f'<i class="dot" style="background:{color}"></i>{_esc(r["short"])}</span>'
+            f'{_status_mark(r["category"])}{_esc(r["short"])}</span>'
             f'{ann}</div>')
 
 
@@ -273,9 +288,9 @@ def render_cards_html(scan: ScanResult, meta: dict) -> str:
 
     # legend
     legend = "".join(
-        f'<span class="leg"><i class="dot" style="background:{CAT_COLOR[c]}"></i>'
+        f'<span class="leg">{_status_mark(c, decorative=True)}'
         f'{_esc(CAT_LABEL[c])}</span>'
-        for c in ("active", "insecure", "error", "third-party", "misconfig"))
+        for c in CAT_LABEL)
 
     # posture badges
     badge_html = "".join(
@@ -329,7 +344,7 @@ def render_cards_image(scan: ScanResult, meta: dict, out_base: Path,
                        width: int = 1240, scale: int = 2) -> dict:
     out_base = Path(out_base)
     out_base.parent.mkdir(parents=True, exist_ok=True)
-    html_path = out_base.with_suffix(".html")
+    html_path = Path(f"{out_base}.html")
     html_path.write_text(render_cards_html(scan, meta), encoding="utf-8")
     produced = {"html": str(html_path)}
 
@@ -341,7 +356,7 @@ def render_cards_image(scan: ScanResult, meta: dict, out_base: Path,
 
     cards = build_cards(scan)
     height = _estimate_height(cards, len(_badges(scan)))
-    png_path = out_base.with_suffix(".png")
+    png_path = Path(f"{out_base}.png")
     if screenshot_html(browser, str(html_path), str(png_path),
                        width=width, height=height, scale=scale):
         produced["png"] = str(png_path)
@@ -355,6 +370,8 @@ def render_cards_image(scan: ScanResult, meta: dict, out_base: Path,
 # --------------------------------------------------------------------------- #
 _PAGE = """<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"/>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"/>
+<meta name="referrer" content="no-referrer"/>
 <title>{{TITLE}}</title>
 <style>
   :root{
@@ -375,7 +392,7 @@ _PAGE = """<!DOCTYPE html>
     font-family:ui-monospace,Menlo,monospace;}
   .legend{display:flex;flex-wrap:wrap;gap:16px;margin-bottom:14px;font-size:12px;color:var(--dim);}
   .leg{display:inline-flex;align-items:center;gap:7px;}
-  .dot{display:inline-block;width:9px;height:9px;border-radius:50%;flex:0 0 auto;}
+  .mark{flex:0 0 14px;text-align:center;font:bold 17px/1 sans-serif;}
   .badges{display:flex;flex-wrap:wrap;gap:9px;margin:6px 0 26px;
     padding-bottom:22px;border-bottom:1px solid var(--grid);}
   .badge{font-size:11.5px;padding:4px 11px;border-radius:20px;border:1px solid var(--muted);
@@ -405,6 +422,13 @@ _PAGE = """<!DOCTYPE html>
   @media(max-width:760px){.masonry{columns:1;}.rows.grid3{grid-template-columns:1fr;}}
   .footer{margin-top:26px;color:var(--dim);font-size:10.5px;line-height:1.5;
     border-top:1px solid var(--grid);padding-top:14px;}
+  @media print{
+    :root{--bg:white;--panel:white;--text:black;--dim:#333;--grid:#aaa;}
+    .wrap{padding:0;}
+    .mark,.role,.badge{color:black!important;}
+    .role,.badge{border-color:#666!important;}
+    .card{border-top-color:#333!important;}
+  }
 </style></head>
 <body><div class="wrap">
   <h1>{{TITLE}}</h1>
@@ -414,7 +438,7 @@ _PAGE = """<!DOCTYPE html>
   <div class="badges">{{BADGES}}</div>
   {{FEATURE}}
   <div class="masonry">{{REST}}</div>
-  <div class="footer">Generated by Subverse — live DNS + HTTP/TLS + nmap probe.
+  <div class="footer">Generated by Subverse.
     For authorized security assessment only.</div>
 </div></body></html>
 """

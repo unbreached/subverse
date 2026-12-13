@@ -186,7 +186,7 @@ def render_images(g: Graph, meta: dict, out_base: Path, dpi: int = 160) -> dict:
     """Write <base>.dot and render PNG + SVG. Returns paths produced."""
     out_base = Path(out_base)
     out_base.parent.mkdir(parents=True, exist_ok=True)
-    dot_path = out_base.with_suffix(".dot")
+    dot_path = Path(f"{out_base}.dot")
     dot_src = build_dot(g, meta)
     dot_path.write_text(dot_src, encoding="utf-8")
 
@@ -198,7 +198,7 @@ def render_images(g: Graph, meta: dict, out_base: Path, dpi: int = 160) -> dict:
         return produced
 
     for fmt, flag in (("png", f"-Gdpi={dpi}"), ("svg", "")):
-        target = out_base.with_suffix(f".{fmt}")
+        target = Path(f"{out_base}.{fmt}")
         cmd = [dot_bin, f"-T{fmt}"]
         if flag:
             cmd.append(flag)

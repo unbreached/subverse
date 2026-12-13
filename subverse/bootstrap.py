@@ -156,7 +156,7 @@ def install(want_scan=True, want_png=True, want_graph=False) -> bool:
     return ok
 
 
-def ensure_python_deps(auto: bool = True) -> bool:
+def ensure_python_deps(auto: bool = False) -> bool:
     """Make sure dnspython is importable; optionally pip-install it if missing."""
     try:
         import dns  # noqa: F401

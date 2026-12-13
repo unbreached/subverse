@@ -32,6 +32,22 @@ scanning). Only run it against assets you own or are **explicitly authorized**
 to assess. It is intended for sanctioned penetration tests and defensive
 attack-surface mapping. You are responsible for how you use it.
 
+### Network access and privacy
+
+- **Network access is off by default.** The CLI stops before any lookup unless
+  you explicitly pass `--allow-network`. Review the scope before granting access.
+  This includes DNS and third-party services. The flag applies to one run.
+- **`--no-scan` is still online.** It now skips HTTP/TLS and posture checks
+  as well as nmap. DNS, ASN and explicitly requested crt.sh lookups still
+  require network permission.
+- **Installation requires separate consent.** Only `--install-deps` permits
+  package installation, which may contact registries and ask for elevated
+  privileges. `--check-deps` only inspects the local environment.
+- **Both HTML reports open offline.** The interactive report embeds a
+  [pinned copy of vis-network](subverse/vendor/README.md). Neither HTML page
+  needs an external script or stylesheet. Previously generated files are
+  unchanged.
+
 ## Install
 
 Pure Python (**≥ 3.10**) with a single pip dependency, **dnspython**. Three
@@ -55,22 +71,27 @@ pip install -r requirements.txt      # just dnspython
 
 Without `pip install -e .` you can always run it as a module: `python -m subverse …`.
 
-### Cross-platform & dependency auto-install
+### Cross-platform dependency checks
 
 Works on **macOS, Linux and Windows**. Browser/tool discovery is OS-aware, and
 the missing-tool helpers detect your package manager:
 
 ```bash
 python -m subverse --check-deps                    # report what's installed + how to get the rest
-python -m subverse --install-deps domains.txt      # auto-install missing tools, then run
+python -m subverse --install-deps                 # install missing dependencies and exit
 ```
 
 `--install-deps` uses brew / apt / dnf / pacman / zypper / winget / choco as
-appropriate (with `sudo` on Linux when needed). If `dnspython` is missing it is
-pip-installed automatically. Set `SUBVERSE_BROWSER=/path/to/chrome` to point at
-a specific browser.
+appropriate (with `sudo` on Linux when needed) and pip for a missing
+`dnspython`. Set `SUBVERSE_BROWSER=/path/to/chrome` to point at a specific
+browser. If the browser cannot run sandboxed, the HTML remains available
+and Subverse skips the PNG.
 
 ## Usage
+
+> The network examples below intentionally omit `--allow-network` so that
+> pasting one cannot initiate requests. Without that explicit permission the
+> CLI exits with status 2. Use `python -m subverse --help` for the local help.
 
 Start from the bundled example and make your own target list:
 
@@ -87,7 +108,7 @@ python -m subverse domains.txt \
     --ref "Engagement 2026-001" \
     --json --open
 
-python -m subverse domains.txt --no-scan                 # skip nmap (faster, DNS + HTTP only)
+python -m subverse domains.txt --no-scan                 # skip nmap, HTTP/TLS and posture checks
 python -m subverse domains.txt --plotter                 # also emit the interactive drag-around graph
 python -m subverse domains.txt --graph                   # also emit the static Graphviz node image
 python -m subverse domains.txt --ports 80,443,8080,8443  # custom port set
@@ -95,8 +116,9 @@ python -m subverse domains.txt --intensity aggressive    # nmap --version-all + 
 python -m subverse domains.txt --http-timeout 10         # slower HTTP/TLS probe timeout
 ```
 
-> **Tip:** the included `.gitignore` keeps `domains.txt` and your `labels.*.txt`
-> out of git, so target lists and findings never get committed to a public repo.
+> This repository ignores untracked `domains.txt`, local `labels.*.txt` files
+> and report formats in custom folders. Git ignore rules do not protect
+> tracked files, arbitrary input filenames or files in other repositories.
 
 ### Input format
 
@@ -142,7 +164,47 @@ Role tags ("Reverse-proxy hub", "Info leak", …) and footnotes are
 python -m subverse domains.txt --labels labels.example.txt
 ```
 
+### Share a counts-only summary offline
+
+Use `--anonymize` with a previously saved Subverse JSON file. The export
+runs locally with Python 3.10 or later and the standard library alone.
+It never starts a network lookup, installer, browser or external renderer.
+
+```bash
+python -m subverse --anonymize saved-report.json -o summary
+```
+
+This writes **`summary/anonymous.html`** for reading or printing and
+**`summary/anonymous.json`** for the same three totals in machine-readable
+form. The totals count host records, unique IP addresses and distinct
+nonempty provider names. The exporter calculates the counts from the
+collections and discards all original text, keys, timestamps and identifiers.
+It never replaces the source file.
+
+Share only the two new files. Exact counts can still be recognizable to
+someone who already knows the inventory. The original report remains
+sensitive. In contrast, `--redact-metadata` retains individual records.
+
+The default destination is `out/`. The only other options for this mode are
+`-o` / `--output-dir`, `--quiet` and `--overwrite`. Existing files are
+protected by default.
+
 ### Outputs (in `--output-dir`)
+
+Subverse checks for conflicting filenames before making requests. By default
+it refuses to replace an existing report. Use a fresh name or directory to
+preserve earlier reports. `--overwrite` permits replacement of regular files.
+Output names cannot contain directory components. A name like `report.v1`
+keeps its full basename, producing `report.v1.html`, `report.v1.json`, etc.
+On POSIX systems the CLI creates private report files (0600) and new report
+directories (0700). It leaves permissions on existing directories unchanged.
+
+**`--redact-metadata` removes user annotations.** It drops input notes,
+ignores the labels file, replaces the title, omits custom subtitles, client
+names and references, and uses `redacted` instead of the original basename.
+This applies to all formats, including JSON. **Hostnames, IP addresses,
+provider information and raw results remain sensitive.** Review the contents
+and the directory name before sharing. Only newly generated files are changed.
 
 | file              | what |
 |-------------------|------|
@@ -156,8 +218,9 @@ python -m subverse domains.txt --labels labels.example.txt
 
 - **One card per shared hosting IP**, showing the IP, owner
   (provider / ASN / PTR), an auto-derived **role tag**, and a footnote.
-- **Status dots** per subdomain: 🟢 active · 🟠 insecure TLS · 🔴 error/unreachable
-  · 🔵 third-party (external CNAME) · ⚫ misconfig/leak (e.g. private IP).
+- **Status symbols** use distinct shapes and colours. The same legend works
+  in monochrome print. ● active · ▲ insecure TLS · × error/unreachable ·
+  ◆ third-party (external CNAME) · ■ misconfiguration/leak.
 - **Posture badge row**: SPF / DKIM / DMARC / CAA / wildcard, ✓ or ⚠.
 - The busiest IP is promoted to a full-width "feature" card so the
   blast-radius story is the first thing you see.
@@ -181,9 +244,17 @@ subverse/
   render_html.py      interactive vis-network analysis graph (--plotter)
   render_graphviz.py  static DOT → PNG/SVG (--graph)
   platform_utils.py   cross-platform browser discovery / screenshot / open
+  anonymize.py        offline counts-only export from a saved JSON report
+  output.py           private file publication and overwrite protection
   bootstrap.py        dependency check + auto-install
   cli.py              argparse entry point
 ```
+
+## Offline tests
+
+`python -m unittest discover -s tests` runs the tests with synthetic data.
+The CLI tests replace network operations, installers and external renderers
+with local substitutes.
 
 ## Author & license
 

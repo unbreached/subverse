@@ -13,6 +13,9 @@ env/
 
 # Tool output / generated maps (never commit scan results)
 out/
+.subverse-*/
+*.html
+*.json
 *.png
 *.svg
 *.dot

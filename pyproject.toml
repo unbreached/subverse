@@ -14,4 +14,7 @@ dependencies = ["dnspython>=2.4"]
 subverse = "subverse.cli:main"
 
 [tool.setuptools]
-packages = ["subverse"]
+packages = ["subverse", "subverse.vendor"]
+
+[tool.setuptools.package-data]
+"subverse.vendor" = ["vis-network.min.js", "README.md"]

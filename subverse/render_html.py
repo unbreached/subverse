@@ -1,9 +1,7 @@
 """Interactive HTML renderer (vis-network).
 
-Produces a single self-contained .html file: drag/zoom/hover the graph, filter
-node types, and toggle 'risk only' to isolate forgotten/vulnerable hosts. The
-vis-network library loads from a CDN, so viewing needs internet (the data itself
-is embedded inline).
+Both data and the pinned vis-network library are embedded. Opening the report
+does not require or permit loading external resources.
 """
 
 from __future__ import annotations
@@ -11,11 +9,11 @@ from __future__ import annotations
 import html
 import json
 import re
+import secrets
+from importlib.resources import files
 
 from .graph import Graph
 from . import style
-
-_CDN = "https://unpkg.com/vis-network/standalone/umd/vis-network.min.js"
 
 # vis-network shape + sizing per node kind
 _SHAPE = {
@@ -150,11 +148,13 @@ def render_html(g: Graph, meta: dict) -> str:
             f'<span class="sw" style="background:{c}"></span>{html.escape(p)}')
     provider_legend = "".join(f"<div class='leg'>{x}</div>" for x in legend_items)
 
+    library = files("subverse") / "vendor" / "vis-network.min.js"
     return _TEMPLATE.format(
         title=title, org=org, ref=ref, ts=ts,
         n_hosts=n_hosts, n_dead=n_dead, n_risk=n_risk, n_ips=n_ips, n_prov=n_prov,
         nodes_json=nodes_json, edges_json=edges_json,
-        provider_legend=provider_legend, cdn=_CDN,
+        provider_legend=provider_legend, nonce=secrets.token_urlsafe(24),
+        library=library.read_text(encoding="utf-8"),
         BG=style.BG, PANEL=style.PANEL, ACCENT=style.ACCENT, TEAL=style.TEAL,
         RED=style.RED, AMBER=style.AMBER, MUTED=style.MUTED, TEXT=style.TEXT,
         TEXT_DIM=style.TEXT_DIM, GRID=style.GRID,
@@ -165,9 +165,11 @@ _TEMPLATE = """<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8"/>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-{nonce}'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'"/>
+<meta name="referrer" content="no-referrer"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
 <title>{title}</title>
-<script src="{cdn}"></script>
+<script nonce="{nonce}">{library}</script>
 <style>
   :root {{
     --bg:{BG}; --panel:{PANEL}; --accent:{ACCENT}; --teal:{TEAL};
@@ -206,6 +208,7 @@ _TEMPLATE = """<!DOCTYPE html>
   .leg {{ display:flex; align-items:center; gap:8px; margin:4px 0;
     font-size:11px; color:var(--dim); }}
   input[type=checkbox] {{ accent-color: var(--accent); }}
+  input:focus-visible {{ outline:2px solid var(--teal); outline-offset:3px; }}
   #search {{ width:100%; padding:6px 8px; background:#0c0c10; border:1px solid var(--grid);
     color:var(--text); border-radius:6px; font-family:inherit; font-size:12px; }}
   .pill {{ display:inline-block; padding:2px 7px; border-radius:10px; font-size:10px;
@@ -240,10 +243,10 @@ _TEMPLATE = """<!DOCTYPE html>
   <div id="wrap">
     <div id="net"></div>
     <div id="side">
-      <h3>Search</h3>
-      <input id="search" placeholder="filter by name..." />
+      <h3><label for="search">Search</label></h3>
+      <input id="search" placeholder="filter by name..." autocomplete="off" spellcheck="false" />
       <h3>Inspector</h3>
-      <div id="inspect" class="inspect">Click any node for its DNS records, ports, banners &amp; connections.</div>
+      <div id="inspect" class="inspect" aria-live="polite" aria-atomic="true">Click any node for its DNS records, ports, banners &amp; connections.</div>
       <h3>Show node types</h3>
       <label class="row"><input type="checkbox" data-kind="zone" checked> Root domains</label>
       <label class="row"><input type="checkbox" data-kind="host" checked> Subdomains</label>
@@ -268,10 +271,15 @@ _TEMPLATE = """<!DOCTYPE html>
       </div>
     </div>
   </div>
-<script>
+<script nonce="{nonce}">
   const RAW_NODES = {nodes_json};
   const RAW_EDGES = {edges_json};
-  const nodes = new vis.DataSet(RAW_NODES);
+  // Keep tooltip text out of the library's HTML string handling.
+  const nodes = new vis.DataSet(RAW_NODES.map(n => {{
+    const title = document.createElement('span');
+    title.textContent = n.title;
+    return {{...n, title}};
+  }}));
   const edges = new vis.DataSet(RAW_EDGES);
   const container = document.getElementById('net');
   const data = {{ nodes, edges }};
