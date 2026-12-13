@@ -164,17 +164,26 @@ Role tags ("Reverse-proxy hub", "Info leak", …) and footnotes are
 python -m subverse domains.txt --labels labels.example.txt
 ```
 
-### Share a counts-only summary offline
+## Manage saved reports offline
+
+The commands in this section work on local files. They do not start a scan
+or require `--allow-network`. Use a separate output directory for each set
+of copies. The default is `out/`. Existing files are protected unless you
+explicitly pass `--overwrite`.
+
+### Preview and share a counts-only summary
 
 Use `--anonymize` with a previously saved Subverse JSON file. The export
 runs locally with Python 3.10 or later and the standard library alone.
 It never starts a network lookup, installer, browser or external renderer.
 
 ```bash
+python -m subverse --anonymize saved-report.json --preview
 python -m subverse --anonymize saved-report.json -o summary
 ```
 
-This writes **`summary/anonymous.html`** for reading or printing and
+The first command displays the three totals in your terminal without creating
+files. The second writes **`summary/anonymous.html`** for reading or printing and
 **`summary/anonymous.json`** for the same three totals in machine-readable
 form. The totals count host records, unique IP addresses and distinct
 nonempty provider names. The exporter calculates the counts from the
@@ -185,11 +194,57 @@ Share only the two new files. Exact counts can still be recognizable to
 someone who already knows the inventory. The original report remains
 sensitive. In contrast, `--redact-metadata` retains individual records.
 
-The default destination is `out/`. The only other options for this mode are
-`-o` / `--output-dir`, `--quiet` and `--overwrite`. Existing files are
-protected by default.
+Use `--language en` (default) or `--language sv` for the terminal preview and
+anonymous HTML. The HTML follows the system colour scheme by default. Choose
+`--theme light` or `--theme dark` to fix its appearance. Printing uses a light
+background. These options leave the JSON keys and numbers unchanged.
 
-### Outputs (in `--output-dir`)
+```bash
+python -m subverse --anonymize saved-report.json --language sv --theme dark -o summary-sv
+```
+
+### Store a passphrase-protected copy
+
+Encryption and decryption use the local [age](https://github.com/FiloSottile/age#usage)
+executable. Check availability with `python -m subverse --check-privacy-deps`.
+If age is missing, adding `--install-deps` to that check offers an interactive
+installation prompt. This separate step can contact a package registry.
+Declining the prompt leaves the environment unchanged.
+
+```bash
+python -m subverse --encrypt saved-report.json -o archive
+python -m subverse --decrypt archive/protected.json.age -o restored
+```
+
+Run these commands in a terminal. Enter the passphrase at the age prompt and
+keep it somewhere safe. The first command creates `archive/protected.json.age`.
+**The original file remains unencrypted.** The second creates a plaintext
+copy at `restored/restored.json`. Both commands accept one file at a time.
+The supported report extensions are JSON, HTML, PNG, SVG and DOT. Keep the
+report extension before `.age` when renaming an encrypted copy.
+
+### Set a retention period and review expired copies
+
+Optionally add `--retention-days N` to `--anonymize`, `--encrypt` or `--decrypt`
+when creating copies. Choose a whole number from 1 to 36500. Without this
+option, copies have no expiry. Nothing runs in the background.
+
+```bash
+python -m subverse --decrypt archive/protected.json.age -o review --retention-days 7
+python -m subverse --cleanup -o review
+```
+
+The cleanup command lists eligible copies without changing them. After reviewing
+the list, `python -m subverse --cleanup -o review --delete-expired` permanently
+removes the eligible files and their expiry records. Review the directory
+again if its contents have changed since the preview.
+
+Each tracked copy has a private `.subverse-expiry-*` record alongside it.
+Keep those records local. Cleanup checks only the selected directory and
+skips untracked files, links, edited or replaced copies, and copies with
+missing or invalid records. It never schedules deletion of the input file.
+
+## Outputs (in `--output-dir`)
 
 Subverse checks for conflicting filenames before making requests. By default
 it refuses to replace an existing report. Use a fresh name or directory to
@@ -244,7 +299,10 @@ subverse/
   render_html.py      interactive vis-network analysis graph (--plotter)
   render_graphviz.py  static DOT → PNG/SVG (--graph)
   platform_utils.py   cross-platform browser discovery / screenshot / open
-  anonymize.py        offline counts-only export from a saved JSON report
+  privacy.py          local report commands and option validation
+  anonymize.py        preview and export counts in English or Swedish
+  storage.py          local encrypted copies and restoration using age
+  retention.py        opt-in expiry and manual cleanup of offline copies
   output.py           private file publication and overwrite protection
   bootstrap.py        dependency check + auto-install
   cli.py              argparse entry point

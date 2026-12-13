@@ -31,3 +31,7 @@ labels.*.txt
 .idea/
 .vscode/
 .claude/
+
+# Local encrypted reports and optional expiry records
+protected.*.age
+.subverse-expiry-*

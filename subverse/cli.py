@@ -9,7 +9,7 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import __version__
+from . import __version__, privacy
 from .output import check_destinations, publish_reports
 from .platform_utils import open_path
 
@@ -52,10 +52,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--redact-metadata", action="store_true",
                    help="Omit user-supplied headers, notes and labels and use the "
                         "basename 'redacted'. Hostnames, IPs and results remain visible.")
-    p.add_argument("--anonymize", type=Path, metavar="REPORT.json",
-                   help="Offline only. Export anonymous.html and anonymous.json "
-                        "with just three totals from an existing JSON report. "
-                        "Only -o, --overwrite and --quiet can be combined with this.")
+    privacy.add_options(p)
     p.add_argument("-p", "--ports", default=",".join(map(str, DEFAULT_PORTS)),
                    help="Comma-separated TCP ports to probe.")
     p.add_argument("--no-scan", action="store_true",
@@ -122,33 +119,9 @@ def _report_suffixes(args: argparse.Namespace) -> list[str]:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
-    if args.anonymize is not None:
-        # Keep this local operation separate from setup and all network activity.
-        from .anonymize import export_counts
-
-        allowed = {"anonymize", "output_dir", "overwrite", "quiet"}
-        if any(key not in allowed and value != parser.get_default(key)
-               for key, value in vars(args).items()):
-            print("error: --anonymize only accepts -o, --overwrite and --quiet.",
-                  file=sys.stderr)
-            return 2
-        try:
-            export_counts(args.anonymize, Path(args.output_dir), args.overwrite)
-        except (ValueError, RecursionError):
-            print("error: expected a Subverse JSON report with hosts and IPs.", file=sys.stderr)
-            return 2
-        except FileExistsError:
-            print("error: output conflict. Choose another directory or use --overwrite "
-                  "for existing reports. The source cannot be replaced.", file=sys.stderr)
-            return 2
-        except OSError:
-            print("error: could not read the source or save the anonymous files. "
-                  "Check paths and permissions.", file=sys.stderr)
-            return 2
-        if not args.quiet:
-            print("Saved anonymous.html and anonymous.json in the output directory. "
-                  "Only the three totals are included.")
-        return 0
+    local_result = privacy.run(parser, args)
+    if local_result is not None:
+        return local_result
 
     from . import bootstrap
 
